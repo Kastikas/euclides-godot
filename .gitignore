@@ -6,3 +6,7 @@
 .mono/
 data_*/
 mono_crash.*.json
+
+# Local reference PDFs (not committed to git)
+references/*.pdf
+
