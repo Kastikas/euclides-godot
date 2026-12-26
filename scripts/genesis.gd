@@ -39,7 +39,7 @@ func _ready() -> void:
 	_build_hud()
 	_layout_points()
 	get_viewport().size_changed.connect(_layout_points)
-	_set_caption("Toque no vazio.", "")
+	_set_caption("Toque no vazio.", "Axiom")
 
 
 func _init_stars() -> void:
@@ -67,12 +67,12 @@ func _build_hud() -> void:
 	layer.add_child(_era_label)
 
 	_skip_btn = Button.new()
-	_skip_btn.text = "Ir para as Eras →"
+	_skip_btn.text = "Pular →"
 	_skip_btn.flat = true
 	_skip_btn.add_theme_font_size_override("font_size", 13)
-	_skip_btn.add_theme_color_override("font_color", Color(0.95, 0.92, 0.88, 0.6))
+	_skip_btn.add_theme_color_override("font_color", Color(0.95, 0.92, 0.88, 0.55))
 	_skip_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_skip_btn.position = Vector2(-170, 14)
+	_skip_btn.position = Vector2(-110, 14)
 	_skip_btn.pressed.connect(_go_to_board)
 	layer.add_child(_skip_btn)
 
@@ -101,7 +101,7 @@ func _build_hud() -> void:
 	vbox.add_child(btn_row)
 
 	_enter_btn = Button.new()
-	_enter_btn.text = "Continuar para as Eras Axiomáticas →"
+	_enter_btn.text = "Continuar →"
 	_enter_btn.visible = false
 	_enter_btn.pressed.connect(_go_to_board)
 	btn_row.add_child(_enter_btn)
@@ -149,7 +149,7 @@ func _birth_point_a() -> void:
 	_spawn_ripple(pos_a, Color("#e0a81e"), 170.0)
 	_spawn_burst(pos_a, Color("#e0a81e"), 18)
 	AudioSynth.play_tone(261.63, 2.2, 0.14)
-	_set_caption("Um único ponto. Nada além dele.", "Definição I")
+	_set_caption("Eu sou Axiom. Eis o primeiro ponto.", "Axiom · Definição I")
 
 
 func _birth_point_b() -> void:
@@ -160,7 +160,7 @@ func _birth_point_b() -> void:
 	_spawn_ripple(pos_b, Color("#60a5fa"), 170.0)
 	_spawn_burst(pos_b, Color("#60a5fa"), 18)
 	AudioSynth.play_tone(329.63, 2.2, 0.14)
-	_set_caption("Agora há outro. Arraste de um até o outro.", "Postulado I")
+	_set_caption("Agora há outro. Arraste de um até o outro.", "Axiom · Postulado I")
 
 
 func _birth_line() -> void:
