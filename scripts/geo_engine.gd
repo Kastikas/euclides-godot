@@ -101,7 +101,7 @@ static func resolve_geom(obj: Dictionary, pts: Dictionary, by_id: Dictionary) ->
 	if obj.is_empty():
 		return {}
 	var t: String = obj.get("type", "")
-	if t == "line" or t == "segment":
+	if t == "line" or t == "segment" or t == "ray":
 		var p1_id: String = obj["p1"]
 		var p2_id: String = obj["p2"]
 		if not pts.has(p1_id) or not pts.has(p2_id):
