@@ -1,12 +1,10 @@
 extends Node
-## Sintetizador procedural estilo piano suave (sem arquivos externos).
-## Quanto mais perto de uma descoberta, mais aguda e luminosa a nota.
+## Sintetizador procedural de piano usando AudioStreamWAV pré-renderizado.
+## Evita 100% os travamentos e a estática do AudioStreamGenerator no Web/celular!
 
 var enabled: bool = true
-var _player: AudioStreamPlayer
-var _playback: AudioStreamGeneratorPlayback
-var _sample_rate: float = 22050.0
-var _voices: Array[Dictionary] = []
+const SAMPLE_RATE: int = 22050
+const POOL_SIZE: int = 6
 
 # Escala pentatônica luminosa (C4 -> G5) para "quente/frio" musical
 const PIANO_SCALE := [
@@ -21,87 +19,105 @@ const PIANO_SCALE := [
 	783.99, # G5
 ]
 
+var _players: Array[AudioStreamPlayer] = []
+var _next_player: int = 0
+var _cache: Dictionary = {} # freq_key (int Hz*10) -> AudioStreamWAV
+
 
 func _ready() -> void:
-	_player = AudioStreamPlayer.new()
-	var stream := AudioStreamGenerator.new()
-	stream.mix_rate = _sample_rate
-	stream.buffer_length = 0.25
-	_player.stream = stream
-	_player.volume_db = -9.0
-	add_child(_player)
-	_player.play()
-	_playback = _player.get_stream_playback() as AudioStreamGeneratorPlayback
+	for _i in range(POOL_SIZE):
+		var p := AudioStreamPlayer.new()
+		p.volume_db = -8.0
+		add_child(p)
+		_players.append(p)
+
+	# Pré-gera as notas principais (extremamente rápido e leve!)
+	for f in PIANO_SCALE:
+		_get_or_build_wav(float(f), 1.8)
+	_get_or_build_wav(164.81, 0.9) # E3 (erro/Rigor suave)
+	_get_or_build_wav(196.00, 1.3) # G3 (tensão Rigor)
+	_get_or_build_wav(233.08, 1.3) # Bb3 (tensão Rigor)
 
 
-func play_piano(freq: float, duration: float = 1.9, amp: float = 0.16, delay: float = 0.0) -> void:
+func _get_or_build_wav(freq: float, duration: float) -> AudioStreamWAV:
+	var key := int(round(freq * 10.0))
+	if _cache.has(key):
+		return _cache[key]
+
+	var total_samples := int(SAMPLE_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(total_samples * 2) # 16-bit PCM mono
+
+	var dt := 1.0 / float(SAMPLE_RATE)
+	var ph1 := 0.0
+	var ph2 := 0.0
+	var ph3 := 0.0
+	var fade_out_samples := int(SAMPLE_RATE * 0.04)
+
+	for i in range(total_samples):
+		var age := float(i) * dt
+		ph1 += freq * TAU * dt
+		ph2 += freq * 2.0 * TAU * dt
+		ph3 += freq * 3.0 * TAU * dt
+
+		# Envelope de piano suave com fade-out limpo no final (zero clique!)
+		var attack := clampf(age / 0.01, 0.0, 1.0)
+		var env1 := attack * exp(-age * (2.6 / maxf(duration, 0.4)))
+		var env2 := attack * exp(-age * (5.2 / maxf(duration, 0.4)))
+		var env3 := attack * exp(-age * (8.5 / maxf(duration, 0.4)))
+		var tail := 1.0
+		if i > total_samples - fade_out_samples:
+			tail = float(total_samples - i) / float(fade_out_samples)
+
+		var sample := (sin(ph1) * env1 + 0.30 * sin(ph2) * env2 + 0.10 * sin(ph3) * env3) * 0.45 * tail
+		var pcm := clampi(int(round(sample * 32767.0)), -32768, 32767)
+		data.encode_s16(i * 2, pcm)
+
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SAMPLE_RATE
+	wav.stereo = false
+	wav.data = data
+	_cache[key] = wav
+	return wav
+
+
+func _play_stream_now(wav: AudioStreamWAV, amp_scale: float = 1.0) -> void:
+	if _players.is_empty():
+		return
+	var p := _players[_next_player]
+	_next_player = (_next_player + 1) % _players.size()
+	p.stop()
+	p.stream = wav
+	p.volume_db = linear_to_db(clampf(0.42 * amp_scale, 0.02, 1.0))
+	p.play()
+
+
+func play_piano(freq: float, duration: float = 1.6, amp: float = 0.15, delay: float = 0.0) -> void:
 	if not enabled:
 		return
-	_voices.append({
-		"freq": freq,
-		"age": -delay,
-		"duration": duration,
-		"amp": amp,
-		"ph1": 0.0,
-		"ph2": 0.0,
-		"ph3": 0.0,
-	})
+	var wav := _get_or_build_wav(freq, duration)
+	var amp_scale := clampf(amp / 0.15, 0.25, 1.3)
+	if delay <= 0.001:
+		_play_stream_now(wav, amp_scale)
+	else:
+		get_tree().create_timer(delay).timeout.connect(func():
+			if enabled and is_instance_valid(self):
+				_play_stream_now(wav, amp_scale)
+		)
 
 
-## Toca uma nota de piano proporcional à proximidade (0.0 = longe, 1.0 = quase descobrindo).
 func play_proximity(prox: float) -> void:
 	var idx := clampi(int(round(clampf(prox, 0.0, 1.0) * float(PIANO_SCALE.size() - 1))), 0, PIANO_SCALE.size() - 1)
-	play_piano(float(PIANO_SCALE[idx]), 1.6, 0.15)
+	play_piano(float(PIANO_SCALE[idx]), 1.8, 0.15, 0.0)
 
 
 func play_tone(freq: float, duration: float = 1.6, amp: float = 0.14, delay: float = 0.0) -> void:
 	play_piano(freq, duration, amp, delay)
 
 
-func play_chord(freqs: Array, duration: float = 2.8, amp: float = 0.095) -> void:
+func play_chord(freqs: Array, duration: float = 2.0, amp: float = 0.10) -> void:
 	if not enabled:
 		return
 	for i in range(freqs.size()):
-		play_piano(float(freqs[i]), duration, amp, float(i) * 0.055)
-
-
-func _process(_delta: float) -> void:
-	if _playback == null:
-		return
-	var frames_available := _playback.get_frames_available()
-	if frames_available <= 0:
-		return
-
-	var dt := 1.0 / _sample_rate
-	for _i in range(frames_available):
-		var sample := 0.0
-		var v := _voices.size() - 1
-		while v >= 0:
-			var voice: Dictionary = _voices[v]
-			var age: float = float(voice["age"]) + dt
-			voice["age"] = age
-			var dur: float = float(voice["duration"])
-			if age >= dur:
-				_voices.remove_at(v)
-				v -= 1
-				continue
-			if age >= 0.0:
-				var f: float = float(voice["freq"])
-				var ph1: float = float(voice["ph1"]) + f * TAU * dt
-				var ph2: float = float(voice["ph2"]) + f * 2.0 * TAU * dt
-				var ph3: float = float(voice["ph3"]) + f * 3.0 * TAU * dt
-				voice["ph1"] = ph1
-				voice["ph2"] = ph2
-				voice["ph3"] = ph3
-
-				# Envelope de piano: ataque macio porém rápido + harmônicos que decaem antes
-				var attack := clampf(age / 0.008, 0.0, 1.0)
-				var env_fund := attack * exp(-age * (2.6 / maxf(dur, 0.35)))
-				var env_h2 := attack * exp(-age * (5.2 / maxf(dur, 0.35)))
-				var env_h3 := attack * exp(-age * (8.5 / maxf(dur, 0.35)))
-				var wave := sin(ph1) * env_fund + 0.32 * sin(ph2) * env_h2 + 0.12 * sin(ph3) * env_h3
-				sample += wave * float(voice["amp"])
-			v -= 1
-
-		sample = clampf(sample, -0.95, 0.95)
-		_playback.push_frame(Vector2(sample, sample))
+		play_piano(float(freqs[i]), duration, amp, float(i) * 0.06)
